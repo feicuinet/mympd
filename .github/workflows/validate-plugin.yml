@@ -1,0 +1,107 @@
+name: Validate & Release Plugin
+
+# 知音插件改造版的构建校验与发布工作流
+# 原 release-binaries.yml？ 因文件名含全角问号且内容引用不存在的目录，GitHub Actions 无法识别，已替换。
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: 校验插件包
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 校验 zip 完整性
+        run: |
+          python - <<'PY'
+          import zipfile, sys
+          z = zipfile.ZipFile('zhiyin-patch/zhiyin.jsplugin.patched.zip')
+          bad = z.testzip()
+          assert bad is None, f'损坏文件: {bad}'
+          names = set(z.namelist())
+          need = {'main.jsc', 'plugin.json',
+                  'static/js/app.bundle.ec18fb0e.js',
+                  'static/css/all.7338ea50.css',
+                  'static/index.html'}
+          assert need <= names, f'缺少文件: {need - names}'
+          print('OK: zip 结构完整, 共', len(names), '个文件')
+          PY
+
+      - name: 校验 entryHash 与 jsc 一致
+        run: |
+          python - <<'PY'
+          import zipfile, json, hashlib
+          z = zipfile.ZipFile('zhiyin-patch/zhiyin.jsplugin.patched.zip')
+          jsc = z.read('main.jsc')
+          cfg = json.loads(z.read('plugin.json'))
+          h = hashlib.sha256(jsc).hexdigest()
+          assert h == cfg['entryHash'], f'entryHash 不匹配: {h} != {cfg["entryHash"]}'
+          print('OK: entryHash 匹配', h)
+          PY
+
+      - name: 校验诊断模块与加速参数已注入
+        run: |
+          python - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile('zhiyin-patch/zhiyin.jsplugin.patched.zip')
+          js = z.read('static/js/app.bundle.ec18fb0e.js').decode('utf-8')
+          css = z.read('static/css/all.7338ea50.css').decode('utf-8')
+          jsc = z.read('main.jsc')
+          for k in ['__zhiyinDiagInstalled', 'omDiagBtn', '__zhiyinRunDiag']:
+              assert k in js, f'前端缺少诊断标记: {k}'
+          assert 'om-diag-panel' in css, 'CSS 缺少诊断面板样式'
+          assert b'playback_interval_ms:5e2' in jsc, 'jsc 加速参数未生效'
+          print('OK: 诊断模块 + 加速参数均已注入')
+          PY
+
+      - name: 校验 bundle JS 语法
+        run: |
+          node --version
+          python - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile('zhiyin-patch/zhiyin.jsplugin.patched.zip')
+          open('/tmp/app.bundle.js','wb').write(z.read('static/js/app.bundle.ec18fb0e.js'))
+          PY
+          node --check /tmp/app.bundle.js && echo 'OK: bundle 语法正确'
+
+  release:
+    name: 发布插件包
+    needs: validate
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 创建 Release 并上传插件包
+        uses: softprops/action-gh-release@v2
+        with:
+          files: zhiyin-patch/zhiyin.jsplugin.patched.zip
+          body: |
+            知音插件改造版：网络歌曲拉取提速 + 音源自动诊断
+
+            ## 改造内容
+            - 播放地址串行间隔 2000ms → 500ms
+            - 风控限流 60 → 99/分钟，退避上限 120s → 30s
+            - 平台请求超时 15s → 10s，取址超时 8s → 6s
+            - 音源管理弹窗新增「自动诊断」按钮，展示各音源延迟/成功率/状态
+
+            ## 安装
+            下载 `zhiyin.jsplugin.patched.zip` 直接导入插件，不要走原作者仓库的自更新。
+            详见 `zhiyin-patch/README.md`。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
