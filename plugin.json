@@ -18,8 +18,8 @@
     "jsenv",
     "command"
   ],
-  "updateUrl": "https://raw.githubusercontent.com/huaimi123/mympd/main/plugin.json",
-  "download_url": "https://github.com/huaimi123/mympd/releases/download/v1.0.1/zhiyin.jsplugin.zip",
+  "updateUrl": "https://raw.githubusercontent.com/feicuinet/mympd/main/plugin.json",
+  "download_url": "https://github.com/feicuinet/mympd/releases/download/v2.0.1-patched/zhiyin.jsplugin.patched.zip",
   "entryHash": "",
   "zipHash": ""
 }
