@@ -59,7 +59,6 @@ jobs:
           print('OK: entryHash 匹配', eh)
           print('OK: zipHash 匹配', zh)
           PY
-          PY
 
       - name: 校验诊断模块与加速参数已注入
         run: |
