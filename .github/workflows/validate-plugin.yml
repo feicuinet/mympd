@@ -39,16 +39,26 @@ jobs:
           print('OK: zip 结构完整, 共', len(names), '个文件')
           PY
 
-      - name: 校验 entryHash 与 jsc 一致
+      - name: 校验 entryHash 与 zipHash（Songloft 安装校验算法）
         run: |
           python - <<'PY'
           import zipfile, json, hashlib
           z = zipfile.ZipFile('zhiyin-patch/zhiyin.jsplugin.patched.zip')
-          jsc = z.read('main.jsc')
           cfg = json.loads(z.read('plugin.json'))
-          h = hashlib.sha256(jsc).hexdigest()
-          assert h == cfg['entryHash'], f'entryHash 不匹配: {h} != {cfg["entryHash"]}'
-          print('OK: entryHash 匹配', h)
+          # entryHash = sha256(main.jsc)
+          eh = hashlib.sha256(z.read('main.jsc')).hexdigest()
+          assert eh == cfg['entryHash'], f'entryHash 不匹配: {eh} != {cfg["entryHash"]}'
+          # zipHash = 除 plugin.json 外所有文件按路径升序拼接 路径\n文件sha256\n 后整体 sha256
+          names = sorted(n for n in z.namelist() if n != 'plugin.json')
+          h = hashlib.sha256()
+          for n in names:
+              h.update((n + '\n' + hashlib.sha256(z.read(n)).hexdigest() + '\n').encode('utf-8'))
+          zh = h.hexdigest()
+          assert zh == cfg['zipHash'], f'zipHash 不匹配: {zh} != {cfg["zipHash"]}'
+          assert len(z.namelist()) == len(set(z.namelist())), 'zip 内有重复文件'
+          print('OK: entryHash 匹配', eh)
+          print('OK: zipHash 匹配', zh)
+          PY
           PY
 
       - name: 校验诊断模块与加速参数已注入

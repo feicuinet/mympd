@@ -56,8 +56,10 @@ unzip zhiyin.jsplugin.zip -d zhiyin-src
 python build_plugin.py
 ```
 
-`build_plugin.py` 会自动更新 `plugin.json` 的 `entryHash`（= `main.jsc` 的 SHA256）。**这一步必须做**，否则插件会被 jsenv 的哈希校验拒绝加载。
-`zipHash` 保留原值——它与 zip 文件 SHA256 并不相等（平台侧算法/占位字段），改动反而可能导致校验失败。
+`build_plugin.py` 会自动更新 `plugin.json` 里两个哈希，**两个都必须正确**，否则 songloft 安装时会报 `entryHash / zipHash does not match zip content`：
+
+- `entryHash` = `main.jsc` 的 SHA256
+- `zipHash` = Songloft 官方算法：对除 `plugin.json` 外的所有文件，按 posix 相对路径 Unicode 升序，逐个拼接 `<路径>\n<文件sha256>\n`，再对整体取 SHA256。注意它**不是** zip 文件本身的 SHA256，也不是可以保留的占位值——只要包内任何文件内容变了就必须重算。因为不含 `plugin.json` 自身，写入清单不会改变哈希，一次算出即可，无循环依赖。
 
 ## 五、验证结果
 

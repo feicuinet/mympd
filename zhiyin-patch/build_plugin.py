@@ -87,17 +87,35 @@ def main():
         json.dump(cfg, f, ensure_ascii=False, indent=2)
     print(f'[OK] entryHash 更新为 {new_hash}')
 
-    # 6. 打包 zip
-    # 注意：zipHash 原值与 zip 文件 sha256 不相等（平台侧算法/占位），保留原值不动，
-    # 避免填错导致平台校验失败。entryHash 已确认等于 main.jsc sha256，必须更新。
+    # 6. 按 Songloft 官方算法计算 zipHash（除 plugin.json 外所有文件，
+    #    按 posix 路径 Unicode 升序，拼接 "路径\n文件sha256\n" 后整体 sha256）
+    #    注意：不能用 zip 文件本身的 sha256，songloft 安装时会校验此值！
+    entries = []
+    for root, _, files in os.walk(OUT):
+        for fn in files:
+            fp = os.path.join(root, fn)
+            rel = os.path.relpath(fp, OUT).replace(os.sep, '/')
+            if rel == 'plugin.json':
+                continue
+            entries.append((rel, fp))
+    entries.sort(key=lambda x: x[0])
+    zh = hashlib.sha256()
+    for rel, fp in entries:
+        content = open(fp, 'rb').read()
+        zh.update((rel + '\n' + hashlib.sha256(content).hexdigest() + '\n').encode('utf-8'))
+    cfg['zipHash'] = zh.hexdigest()
+    with open(pj, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    print(f'[OK] zipHash 更新为 {cfg["zipHash"]}')
+
+    # 7. 打包 zip（plugin.json 只写一次，严格排除重复）
     zp = os.path.join(BASE, 'zhiyin.jsplugin.patched.zip')
     with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
-        for root, _, files in os.walk(OUT):
-            for fn in sorted(files):
-                fp = os.path.join(root, fn)
-                z.write(fp, os.path.relpath(fp, OUT))
+        z.write(pj, 'plugin.json')
+        for rel, fp in entries:
+            z.write(fp, rel)
     print(f'[OK] 打包 {zp} ({os.path.getsize(zp)} bytes)')
-    print(f'[OK] zipHash 保留原值: {cfg.get("zipHash")}')
     # 输出最终 plugin.json 供核对
     print('\n最终 plugin.json 关键字段:')
     print(json.dumps({k:cfg[k] for k in ('version','entryHash','zipHash') if k in cfg}, ensure_ascii=False, indent=2))
